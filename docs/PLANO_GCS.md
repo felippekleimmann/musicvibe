@@ -3,11 +3,11 @@
 | Controle do documento | Valor |
 |---|---|
 | Identificador | IC-DOC-PGCS-001 |
-| Versão | 1.3 |
-| Data | 09/11/2026 |
+| Versão | 1.4 |
+| Data | 30/11/2026 |
 | Responsável | Felippe Kleimmann — @felippekleimmann |
 | Repositório oficial | https://github.com/felippekleimmann/musicvibe |
-| Atividade | N2-P2 — execução do plano de GCS, Aula 1 |
+| Atividade | Continuidade N3-P2 — baselines e rollback |
 | Prazo da atividade | 16/11/2026 às 22:30, horário de Brasília |
 
 ## 1. Objetivo e escopo
@@ -63,10 +63,12 @@ ele. O bypass de proteção do environment por administradores fica desativado.
 Isso não permite aprovar o próprio PR: revisão de código e aprovação de
 deployment são controles distintos.
 
-Os environments configurados não significam que a aplicação esteja hospedada.
-O escopo desta entrega é a preparação da Aula 1; não há workflow de deploy
-implementado no MusicVibe nesta etapa. Quando houver, seus jobs deverão declarar
-`environment: staging` ou `environment: production` para aplicar essas regras.
+A produção do MusicVibe segue o modelo acadêmico da Aula 3: uma Release do
+GitHub com o pacote-fonte do app Express, sem afirmar hospedagem da aplicação
+nem disponibilidade de um serviço MySQL. O CD gera o pacote uma única vez,
+verifica seu SHA-256 em staging e promove os mesmos bytes em production,
+após aprovação do revisor configurado. A execução e a Release identificam o
+commit e o PR de origem.
 
 ### 3.3 Branching e integração
 
@@ -81,10 +83,10 @@ implementado no MusicVibe nesta etapa. Quando houver, seus jobs deverão declara
 - Exclusão automática das branches após merge.
 - Títulos seguem Conventional Commits: `feat:`, `fix:`, `docs:`, `test:` ou `chore:`.
 
-O workflow de testes já existente continua executando em pushes e PRs para
-`main`. A Aula 1 não exige status checks obrigatórios na proteção; essa exigência
-fica para a etapa de integração contínua. Falhas devem ser analisadas antes do
-merge, mesmo sem bloqueio automático por status check nesta etapa.
+O workflow de CI executa em pushes e PRs para `main`. O check `Testes e Cobertura`
+deve ser obrigatório na proteção da main, junto à aprovação real de outra pessoa.
+O CD também executa testes antes de preparar uma baseline, e só publica depois
+de staging e da aprovação do environment production.
 
 ## 4. Identificação dos itens de configuração
 
@@ -97,6 +99,9 @@ merge, mesmo sem bloqueio automático por status check nesta etapa.
 | IC-DEP-001 | `package.json`, `package-lock.json` | Dependências e scripts de execução reproduzíveis |
 | IC-CFG-001 | `.gitignore`, `.gitattributes`, `.env.example` | Exclusões, finais LF e exemplo de configuração |
 | IC-CI-001 | `.github/workflows/ci.yml` | Pipeline de testes e cobertura |
+| IC-CD-001 | `.github/workflows/cd.yml`, `scripts/proxima-versao.mjs`, `scripts/empacotar.sh` | SemVer, empacotamento único e promoção com gate |
+| IC-RBK-001 | `.github/workflows/rollback.yml` | Recuperação do pacote original de uma Release |
+| IC-TST-CD-001 | `scripts/check-release.mjs` | Testes de SemVer e rastreabilidade em histórico Git real |
 | IC-COL-001 | `.github/CODEOWNERS`, templates de PR e Issues | Responsabilidades e solicitação de mudanças |
 | IC-DOC-PGCS-001 | `docs/PLANO_GCS.md` | Este plano |
 | IC-DOC-001 | `README.md`, relatórios e apresentações existentes | Instruções e documentação do projeto |
@@ -133,15 +138,27 @@ push e a `main` permanecer no mesmo SHA. Não desativar a proteção para esse t
 
 ## 6. Baselines, liberação e recuperação
 
-A primeira baseline desta atividade é o commit integrado que publica este
-plano e os modelos, antes da proteção. Commits seguintes na `main` são rastreados
-por SHA e PR. Releases futuras devem usar tags `vMAJOR.MINOR.PATCH` e documentar
-as alterações; não se afirma a existência de uma release nesta entrega.
+A primeira Release começa em `v1.0.0`. Depois, os commits desde a última tag
+SemVer alcançável determinam o incremento: breaking change gera MAJOR; feat,
+MINOR; fix/perf, PATCH. Mudanças só de docs/ci/chore não geram outra Release
+quando já existe uma baseline. O CD roda em push na main (exceto alterações
+exclusivamente documentais) ou por acionamento manual.
 
-Não reescrever o histórico da `main`. Para recuperar uma mudança incorreta,
-criar uma branch, aplicar `git revert <sha>`, validar e submeter um novo PR ao
-par. Backups do banco e rollback de infraestrutura precisam ser definidos
-antes de um deploy real; o repositório Git não substitui backup de dados.
+O pacote-fonte contém `VERSAO` e `COMMIT`. A Release recebe o ZIP original,
+`SHA256SUMS` e `manifesto.json`, com versão, commit, hash, PRs e execução do CD.
+Produção exige o gate do environment production. O resumo e o histórico da
+execução preservam a autorização; configurar um revisor não é prova de aprovação.
+
+O workflow Rollback recebe uma tag estável, baixa os arquivos da Release,
+confere o SHA-256 e os metadados e marca essa Release como Latest. Não recompila,
+não recria a tag e não altera o histórico da main. CD e rollback compartilham
+uma fila para impedir promoções concorrentes. Ao terminar uma simulação,
+restaurar a Release mais recente pelo mesmo workflow e registrar ambos os runs.
+
+Uma falha real também exige Issue de incidente e correção/revert por nova branch,
+testes, PR e aprovação do par. `git revert` acrescenta um commit que desfaz código;
+rollback apenas recupera a baseline oficial. Nenhuma ação no Git substitui backup
+do banco ou executa restauração de dados, fora do escopo deste pacote acadêmico.
 
 ## 7. Auditoria e critérios de aceite
 
@@ -175,3 +192,5 @@ A comprovação está no [índice de evidências](evidencias/README.md), com
 | 1.1 | 09/11/2026 | Cancela convite à conta informada incorretamente; par continua a definir |
 | 1.2 | 09/11/2026 | Define @maccedofilho como par; convite Write enviado e aceite pendente |
 | 1.3 | 09/11/2026 | Confirma aceite, escrita, aprovação e integração do PR #2; atualiza a conferência dos cinco critérios |
+
+| 1.4 | 30/11/2026 | Implementa CD por pacote-fonte, SemVer, gate em production, manifesto/SHA-256 e rollback sem recompilar; mantém a revisão do par |

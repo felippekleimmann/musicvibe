@@ -1,0 +1,50 @@
+name: Rollback
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da baseline que será a versão oficial (ex.: v1.0.0)'
+        required: true
+        type: string
+concurrency:
+  group: musicvibe-production
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  rollback:
+    name: Restaurar baseline
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Validar e recuperar o pacote original
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Tag inválida' >&2; exit 1; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq 'if .isDraft or .isPrerelease then error("Baseline não estável") else true end'
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir entrega \
+            --pattern "musicvibe-$TAG.zip" --pattern SHA256SUMS --pattern manifesto.json
+          (cd entrega && sha256sum -c SHA256SUMS)
+          unzip -q "entrega/musicvibe-$TAG.zip" -d pacote
+          test "$(cat pacote/VERSAO)" = "${TAG#v}"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha > commit-tag.txt
+          test "$(cat pacote/COMMIT)" = "$(cat commit-tag.txt)"
+      - name: Marcar a baseline como Latest
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Registrar recuperação sem alterar a main
+        run: |
+          {
+            echo '## Baseline restaurada'
+            echo "- Versão oficial: $TAG"
+            echo "- Solicitante: @$GITHUB_ACTOR"
+            echo '- Pacote original recuperado e SHA-256 conferido; sem recompilação.'
+            echo '- A produção deste projeto é a Release, conforme o modelo acadêmico.'
+            echo '- O histórico da main não foi alterado. Registrar incidente e plano de correção em Issue.'
+          } >> "$GITHUB_STEP_SUMMARY"

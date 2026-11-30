@@ -179,3 +179,17 @@ Os testes ficam dentro das pastas `__tests__` de cada módulo, seguindo o padrã
 ```bash
 npm test
 ```
+
+## Entrega contínua e recuperação
+
+A produção acadêmica é uma Release com o pacote-fonte do MusicVibe; o pipeline
+não hospeda o servidor Express nem o banco. O workflow `CD` testa a main,
+calcula SemVer e gera um ZIP uma única vez. Staging confere seu SHA-256 e
+production exige aprovação antes de publicar a tag, a Release, o pacote e o manifesto.
+
+Em Actions → Rollback → Run workflow, informe uma tag `vX.Y.Z` existente e
+aprove `production`. O workflow baixa e valida o pacote original, sem recompilar,
+e marca essa Release como Latest. Para encerrar a simulação, execute novamente
+com a tag mais recente. A main não é alterada; defeitos reais seguem Issue e PR.
+
+Validação do versionamento: `node --test scripts/check-release.mjs`.

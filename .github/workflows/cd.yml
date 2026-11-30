@@ -1,0 +1,130 @@
+name: CD
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+concurrency:
+  group: musicvibe-production
+  cancel-in-progress: false
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  preparar:
+    name: Versão e pacote
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      release: ${{ steps.versao.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: Validar regras e testes antes da baseline
+        run: |
+          node --test scripts/check-release.mjs
+          npm run test:coverage
+      - name: Calcular SemVer
+        id: versao
+        run: node scripts/proxima-versao.mjs
+      - name: Gerar pacote-fonte uma única vez
+        if: steps.versao.outputs.release == 'true'
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: bash scripts/empacotar.sh "$VERSAO"
+      - name: Registrar origem e execução
+        if: steps.versao.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > dist/pull-requests.json
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+          const prs = JSON.parse(readFileSync('dist/pull-requests.json'));
+          const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+          const manifesto = {
+            versao: process.env.VERSAO, commit: process.env.GITHUB_SHA,
+            pacote: `musicvibe-v${process.env.VERSAO}.zip`,
+            sha256: readFileSync('dist/SHA256SUMS', 'utf8').split(/\s/)[0],
+            cd: run, prs: prs.filter(p => p.merged_at).map(p => p.html_url)
+          };
+          writeFileSync('dist/manifesto.json', JSON.stringify(manifesto, null, 2) + '\n');
+          appendFileSync('dist/notas-release.md', `\n## Rastreabilidade\n- CD e aprovação de produção: ${run}\n` + manifesto.prs.map(pr => `- PR de origem: ${pr}\n`).join(''));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: steps.versao.outputs.release == 'true'
+        with:
+          name: pacote
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+            dist/manifesto.json
+            dist/notas-release.md
+          if-no-files-found: error
+          retention-days: 30
+  staging:
+    name: Staging
+    needs: preparar
+    if: needs.preparar.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacote
+      - name: Conferir a integridade do candidato
+        env:
+          VERSAO: ${{ needs.preparar.outputs.versao }}
+        run: |
+          sha256sum -c SHA256SUMS
+          unzip -q "musicvibe-v$VERSAO.zip" -d candidato
+          test -f candidato/src/server.js
+          test -f candidato/package-lock.json
+          test "$(cat candidato/VERSAO)" = "$VERSAO"
+          test "$(cat candidato/COMMIT)" = "$GITHUB_SHA"
+          echo "Pacote v$VERSAO validado em staging, SHA $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+  producao:
+    name: Produção
+    needs: [preparar, staging]
+    if: needs.preparar.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.preparar.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacote
+          path: entrega
+      - name: Promover o mesmo pacote e publicar a baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.preparar.outputs.versao }}
+        run: |
+          (cd entrega && sha256sum -c SHA256SUMS)
+          tag="v$VERSAO"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+          else
+            git tag -a "$tag" -m "MusicVibe $tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" "entrega/musicvibe-$tag.zip" entrega/SHA256SUMS entrega/manifesto.json \
+              --verify-tag --title "MusicVibe $tag" --notes-file entrega/notas-release.md --latest
+          fi
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
