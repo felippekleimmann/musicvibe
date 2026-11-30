@@ -132,7 +132,7 @@ npm run db:test
 
 ### 12. Reprodução
 - Reprodução deve estar vinculada a usuário e música.
-- Progresso não pode ser negativo.
+- Progresso deve ser um número finito e não pode ser negativo.
 - Progresso não pode ultrapassar a duração da música.
 - Sistema deve identificar quando a faixa foi finalizada.
 - Cada reprodução pode atualizar o contador de plays da música.
