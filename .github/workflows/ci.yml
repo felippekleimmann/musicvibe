@@ -23,5 +23,8 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Validar cálculo de versões e histórico Git
+        run: node --test scripts/check-release.mjs
+
       - name: Rodar testes e cobertura
         run: npm run test:coverage
