@@ -64,6 +64,15 @@ describe('validatePlaylistData', () => {
   it('deve lançar erro quando o userId está ausente', () => {
     expect(() => validatePlaylistData({ name: 'Minha playlist' })).toThrow('Usuário é obrigatório');
   });
+
+  it('deve aceitar nome de playlist com exatamente 100 caracteres', () => {
+    expect(validatePlaylistData({ name: 'a'.repeat(100), userId: 1 })).toBe(true);
+  });
+
+  it('deve rejeitar nome de playlist com 101 caracteres', () => {
+    expect(() => validatePlaylistData({ name: 'a'.repeat(101), userId: 1 }))
+      .toThrow('Nome da playlist deve ter no máximo 100 caracteres');
+  });
 });
 
 describe('canEditPlaylist', () => {
@@ -133,6 +142,22 @@ describe('createPlaylist', () => {
 
   it('deve lançar erro e não chamar o model quando o nome é inválido', async () => {
     await expect(createPlaylist({ userId: 1 })).rejects.toThrow('Nome da playlist é obrigatório');
+    expect(Playlist.create).not.toHaveBeenCalled();
+  });
+
+  it('deve criar playlist com nome de exatamente 100 caracteres', async () => {
+    const name = 'a'.repeat(100);
+    Playlist.create.mockResolvedValue({ id: 3, name, UserId: 1 });
+
+    const result = await createPlaylist({ name, userId: 1 });
+
+    expect(result.name).toBe(name);
+    expect(Playlist.create).toHaveBeenCalledWith(expect.objectContaining({ name }));
+  });
+
+  it('deve recusar nome acima de 100 caracteres sem persistir a playlist', async () => {
+    await expect(createPlaylist({ name: 'a'.repeat(101), userId: 1 }))
+      .rejects.toThrow('Nome da playlist deve ter no máximo 100 caracteres');
     expect(Playlist.create).not.toHaveBeenCalled();
   });
 });

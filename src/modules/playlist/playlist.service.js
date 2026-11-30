@@ -4,6 +4,7 @@ import { Track } from '../../models/Track.js';
 
 export const validatePlaylistData = ({ name, userId }) => {
   if (!name || name.trim().length < 3) throw new Error('Nome da playlist é obrigatório');
+  if (name.length > 100) throw new Error('Nome da playlist deve ter no máximo 100 caracteres');
   if (!userId) throw new Error('Usuário é obrigatório');
   return true;
 };
