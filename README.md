@@ -111,6 +111,7 @@ npm run db:test
 
 ### 9. Playlists
 - Playlist deve ter nome e usuário dono.
+- Nome da playlist deve ter no máximo 100 caracteres, incluindo espaços.
 - Usuário pode criar playlists públicas ou privadas.
 - Apenas o dono ou admin pode editar a playlist.
 - Playlist pode conter várias músicas.
